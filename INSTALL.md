@@ -184,6 +184,40 @@ sudo systemctl enable --now parzival-broker.service check-parzival-broker.timer
 Afterwards, `systemctl is-enabled` and `systemctl is-active` should report both units as
 they were before. A host that never enabled the broker needs none of this.
 
+## Installing `parzival-human` (macOS, Apple Silicon)
+
+`parzival-human` is for a credential that only a person should use; see
+[MANUAL.md](MANUAL.md), "Use a Human-Only Credential on a Mac". It is a separate release asset,
+`parzival-human-darwin-arm64`. It is not in the Homebrew cask, because it must be owned by root.
+
+It needs the 1Password CLI at `/usr/local/bin/op`, owned by root, as 1Password's own installer
+package leaves it. A Homebrew `op` is refused.
+
+First, as yourself, check the download against the release's checksum file. Then add the
+hardened runtime, which makes macOS refuse more ways of attaching to the process. The signature
+is ad hoc: it identifies no publisher, and it changes the file's checksum.
+
+```bash
+codesign --force --sign - --options runtime ./parzival-human-darwin-arm64
+codesign --display --verbose ./parzival-human-darwin-arm64   # flags must include "runtime"
+```
+
+Then, in a root shell:
+
+```bash
+install -d -o root -g wheel -m 0755 /usr/local/etc/parzival-human /usr/local/libexec/parzival-human
+install -o root -g wheel -m 0755 ./parzival-human-darwin-arm64 /usr/local/bin/parzival-human
+# A copy of each command a profile may run, for example gh:
+install -o root -g wheel -m 0755 /path/to/gh /usr/local/libexec/parzival-human/gh
+shasum -a 256 /usr/local/libexec/parzival-human/gh    # goes in the trusted config
+# The trusted config, once reviewed:
+install -o root -g wheel -m 0644 ./example.json /usr/local/etc/parzival-human/example.json
+```
+
+Every directory above these files must also be owned by root, writable by no one else, and not a
+symlink. If `/usr/local/bin` belongs to your user, `parzival-human` refuses to run. Upgrading a
+command means installing the new copy and its new checksum together.
+
 ## Configuring a secret backend
 
 Parzival is store-agnostic at the CLI: the same `get`/`exec`/`mount`/`probe`/`service`

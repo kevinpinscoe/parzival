@@ -18,7 +18,7 @@ import (
 // Dir is a private, RAM-backed directory that wipes its contents on Cleanup.
 type Dir struct {
 	path     string
-	teardown func() // platform-specific final teardown, run after files are zeroed
+	teardown func() error // platform-specific final teardown, run after files are zeroed
 }
 
 // New creates a RAM-backed 0700 directory for the current platform.
@@ -70,9 +70,15 @@ func (d *Dir) contains(p string) bool {
 // profile may render into a subdirectory — then runs the platform teardown
 // (remove the dir on Linux; unmount + detach the RAM disk on macOS). It is
 // idempotent and safe to call more than once (e.g. via defer and on a signal).
-func (d *Dir) Cleanup() {
+func (d *Dir) Cleanup() { _ = d.Close() }
+
+// Close is Cleanup for a caller that must know whether the teardown worked. The
+// files are zeroed and removed first, so an error means an empty volume or
+// directory was left behind, not a readable secret. Like Cleanup it is
+// idempotent: only the first call does anything.
+func (d *Dir) Close() error {
 	if d == nil || d.path == "" {
-		return
+		return nil
 	}
 	// WalkDir does not follow symlinks, so this cannot be steered outside the dir.
 	filepath.WalkDir(d.path, func(p string, e fs.DirEntry, err error) error {
@@ -81,13 +87,15 @@ func (d *Dir) Cleanup() {
 		}
 		if !e.IsDir() {
 			zeroFile(p)
+			os.Remove(p)
 		}
 		return nil
 	})
-	if d.teardown != nil {
-		d.teardown()
-	}
 	d.path = ""
+	if d.teardown != nil {
+		return d.teardown()
+	}
+	return nil
 }
 
 // zeroFile overwrites a file's bytes with zeros before it is unlinked. On a RAM

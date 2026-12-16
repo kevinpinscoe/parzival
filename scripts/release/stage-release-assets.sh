@@ -13,8 +13,8 @@
 # on type alone cannot tell them apart; this script filters on the
 # artifact's declaring build/archive ID instead, read from
 # dist/artifacts.json's own `extra.ID` field, matching this project's real
-# .goreleaser.yml (builds: parzival, parzival-broker; archives:
-# parzival-archive, parzival-broker-archive; nfpms: parzival-packages;
+# .goreleaser.yml (builds: parzival, parzival-broker, parzival-human;
+# archives: the same three with -archive; nfpms: parzival-packages;
 # sboms: parzival-sbom) rather than a name-pattern guess.
 #
 # The classification is intentionally closed, not permissive: any artifact
@@ -33,8 +33,8 @@
 # asset: {name, size, sha256} — for the publish step to verify against.
 # manifest.json itself is never uploaded as a release asset.
 #
-# Exit 0: exactly the expected 16 assets staged (5 binaries, 4 packages,
-# 5 SBOMs, 1 checksum file, 1 Sigstore signature bundle), each copied under
+# Exit 0: exactly the expected 18 assets staged (6 binaries, 4 packages,
+# 6 SBOMs, 1 checksum file, 1 Sigstore signature bundle), each copied under
 # its GoReleaser `name` as the staged filename. Exit 1 on the first problem
 # category, after printing every instance in that category.
 
@@ -68,8 +68,8 @@ fi
 # .goreleaser.yml. Anything of the relevant type with an ID outside this
 # set is config drift this script does not understand yet, and fails
 # closed rather than guessing.
-RAW_BUILD_IDS='parzival parzival-broker'
-ARCHIVE_IDS='parzival-archive parzival-broker-archive'
+RAW_BUILD_IDS='parzival parzival-broker parzival-human'
+ARCHIVE_IDS='parzival-archive parzival-broker-archive parzival-human-archive'
 
 is_in() {
     local needle="$1" hay="$2" w
@@ -161,8 +161,8 @@ while IFS=$'\t' read -r name type; do
     esac
 done < <(jq -r '.[] | [.name, .type] | @tsv' "$ARTIFACTS")
 
-if [[ "$BINARY_COUNT" -ne 5 ]]; then
-    fail "expected 5 archive-produced binaries, staged $BINARY_COUNT"
+if [[ "$BINARY_COUNT" -ne 6 ]]; then
+    fail "expected 6 archive-produced binaries, staged $BINARY_COUNT"
 else
     ok "staged $BINARY_COUNT binaries"
 fi
@@ -173,8 +173,8 @@ else
     ok "staged $PACKAGE_RPM_COUNT RPM + $PACKAGE_DEB_COUNT DEB packages"
 fi
 
-if [[ "$SBOM_COUNT" -ne 5 ]]; then
-    fail "expected 5 SBOMs, staged $SBOM_COUNT"
+if [[ "$SBOM_COUNT" -ne 6 ]]; then
+    fail "expected 6 SBOMs, staged $SBOM_COUNT"
 else
     ok "staged $SBOM_COUNT SBOMs"
 fi
@@ -191,7 +191,7 @@ else
     ok "staged $SIGNATURE_COUNT Sigstore signature bundle"
 fi
 
-EXPECTED_TOTAL=16
+EXPECTED_TOTAL=18
 if [[ "$STAGED_COUNT" -ne "$EXPECTED_TOTAL" ]]; then
     fail "expected exactly $EXPECTED_TOTAL total staged release assets, got $STAGED_COUNT"
 else

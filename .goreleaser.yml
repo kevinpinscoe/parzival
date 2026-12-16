@@ -49,6 +49,21 @@ builds:
     env:
       - CGO_ENABLED=0
 
+  - id: parzival-human
+    main: ./cmd/parzival-human
+    binary: parzival-human
+    # macOS only. It is a release asset and nothing else: it must be installed
+    # root-owned (INSTALL.md), so it is in no package and not in the Homebrew
+    # cask, which installs as the user.
+    goos: [darwin]
+    goarch: [arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{ .Version }} -X main.commit={{ .ShortCommit }}
+    env:
+      - CGO_ENABLED=0
+
 archives:
   - id: parzival-archive
     ids: [parzival]
@@ -57,6 +72,10 @@ archives:
   - id: parzival-broker-archive
     ids: [parzival-broker]
     name_template: "parzival-broker-{{ .Os }}-{{ .Arch }}"
+    formats: [binary]
+  - id: parzival-human-archive
+    ids: [parzival-human]
+    name_template: "parzival-human-{{ .Os }}-{{ .Arch }}"
     formats: [binary]
 
 # RPM/DEB packaging. packaging/'s former developer-worktree paths

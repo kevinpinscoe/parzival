@@ -325,6 +325,56 @@ without reading it?" is **yes, on Linux, under the four assumptions above** — 
 anywhere the broker is not installed and configured, including macOS, where no build exists
 yet.
 
+### 4e. A credential meant only for a person, on macOS (`parzival-human`) — ⚠️ defended on the supported path only
+
+`deny_agents` and `--as` are mistake prevention (§4b): an agent running as the same user can
+clear its markers, claim another identity, or read the AppRole SecretID file and log in to
+OpenBao without Parzival. `parzival-human` is a separate macOS program for a credential that
+must not be available that way.
+
+**What it provides.** On the supported credential-access path, a human-only credential and
+its OpenBao authentication material are released only after a person completes a fresh
+interactive 1Password sign-in for that run:
+
+- The AppRole SecretID is stored only in 1Password. There is no SecretID file, no policy rule
+  and no ordinary profile for the credential, so `parzival` has neither authorization nor
+  authentication material for it.
+- Every setting comes from a root-owned file in `/usr/local/etc/parzival-human/`. The
+  environment, `PATH` and `~/.config/parzival` are never consulted, and inheriting a variable
+  that could change the run's behavior is a refusal. There is no `--as` and no fallback.
+- It runs only commands the trusted config lists, by absolute path and SHA-256. The command,
+  `op` and the config must each be root-owned, not writable by group or other, and reached
+  through directories with the same property and no symlink. The command is checked before the
+  sign-in and again just before it starts.
+- The command gets a constructed environment, and its own configuration from the RAM disk, so
+  an alias or extension in the user's configuration does not run with the credential.
+- The exact command is shown, and the profile name must be typed, before anything is
+  authenticated.
+- The 1Password session is signed out right after the one read. The OpenBao token is revoked
+  before the command starts. If either cannot be confirmed, nothing is delivered.
+
+**What it does not provide.** It is **not** a boundary against other processes running as the
+same macOS user. These remain:
+
+| # | Residual | What limits it |
+| --- | --- | --- |
+| R1 | While the command runs, another process of the same user can read its environment, its files or the RAM disk (threat 4). That includes anything the command itself starts or reads, such as `git` with the user's own `~/.gitconfig` or the current repository's configuration | Short runs, and a credential with a narrow scope and an expiry |
+| R2 | The 1Password session is in the environment of `op read` and `op signout` while each runs. `op` accepts it no other way | It is signed out immediately after the read |
+| R3 | Prompt induction: a process that can type into the person's terminal can start a run and wait for them to sign in | The banner and the typed confirmation. Never sign in to a prompt you did not start |
+| R4 | OpenBao's storage, if the same user can reach it: for example, a server in a container runtime that user controls, with its unseal credentials | Outside `parzival-human`; see threat 6 |
+| R5 | `~/.config/op` is writable by the user, and `op` reads it | The account is pinned, and the session variable is named for the pinned user, so a session for another user is not used |
+| R6 | A debugger attached to `parzival-human` | macOS refuses an unentitled caller, and the hardened runtime (INSTALL.md) adds to that |
+| R7 | A person typing their master password into a session an agent can read | A rule for the person, not code |
+
+Go strings cannot be zeroed. The session, the token and the fetched values each exist briefly
+as strings inside the process, because `os/exec`, `net/http` and the template engine take
+nothing else. The SecretID is kept only in buffers that are zeroed.
+
+If `parzival-human` is killed with `SIGKILL` or crashes, cleanup cannot run. The token has
+already been revoked if the command had started, and otherwise expires at its TTL. A RAM disk
+may be left attached: `parzival-human cleanup` detaches it. Its own audit lines go to
+Parzival's audit log, which the user can edit; OpenBao's audit log is the authoritative one.
+
 ### 5. Root on the host — ❌ out of scope
 
 Root reads any memory, tmpfs, `/proc`, or swap. No userspace bridge defends against this.
@@ -636,6 +686,7 @@ temporary plaintext in volatile process memory at the point of use is accepted.
 | Approval policy (scoping + audit of requests) | ⚠️ advisory — self-asserted identity; scopes honest callers, not a same-uid adversary |
 | Raw `get` reaching an AI agent's transcript | ⚠️ partial — refused in a *detected* agent shell with no override; an unrecognised harness is not detected (§4b) |
 | Agent use of a grant meant for a person (`deny_agents`) | ⚠️ partial — a *detected* agent is refused that rule's grant and any later fallback; earlier matching allows still win, and detection is not authentication (§4b) |
+| Human-only credential on macOS (`parzival-human`) | ⚠️ **defended on the supported path** — released only after a fresh interactive 1Password sign-in for that run; not a boundary against the same user's other processes while it is in use (§4e) |
 | **Client that must use a credential without reading it** | ⚠️ **defended on Linux** — the broker service mode of §4d, under its four stated assumptions; no macOS build yet |
 | Break-glass printing credential material to a terminal | ✅ defended — allowlisted, fail-closed terminal output; classify by exact command shape, no escape hatch |
 | Credential supplied on argv (process inspection, shell history) | ⚠️ partial — literal forms refused for the *enumerated* credential-bearing shapes (arbitrary data to a secrets backend, positional credentials, credential-bearing flag values); a shape introduced by a later CLI version is not covered until it is added |

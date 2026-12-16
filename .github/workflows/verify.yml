@@ -57,6 +57,11 @@ jobs:
       - name: go vet
         run: go vet ./...
 
+      # parzival-human and the RAM-disk code build only for macOS, and this
+      # runner is Linux.
+      - name: go vet (macOS)
+        run: GOOS=darwin GOARCH=arm64 go vet ./...
+
       - name: go test
         run: go test -count=1 ./...
 

@@ -67,6 +67,10 @@ service are both implemented and exercised against real deployments, not just de
   local callers. Access to the socket itself and authorization to invoke an operation
   are two independent, OS-enforced layers — see [`SERVICE-PROTOCOL.md`](SERVICE-PROTOCOL.md)
   and `packaging/README.md` for the trust model and installation contract.
+- `parzival-human` (macOS only) runs one trusted command with a credential meant only for a
+  person, after a fresh interactive 1Password sign-in for that run. It shares no
+  configuration with `parzival`; see `THREAT-MODEL.md` §4e for exactly what it does and does
+  not protect.
 - Linux packaging (RPM and DEB) is built and tested via GoReleaser; macOS ships the CLI
   only, as a Homebrew cask — there is no macOS broker/service package.
 
@@ -512,12 +516,15 @@ parzival/
 ├── mise.toml                 # pinned toolchain (Go, markdownlint-cli2)
 ├── cmd/parzival/             # CLI entry point (get, probe, exec, mount, policy, doctor)
 ├── cmd/parzival-broker/      # broker daemon entry point
+├── cmd/parzival-human/       # macOS: human-only credentials behind interactive 1Password
 ├── examples/                 # example exec profiles, consumer definitions + policy.json
 ├── packaging/                # systemd units, sysusers.d, install scripts for parzival-broker
+├── scripts/                  # package-script tests; parzival-human harness and mutations
 ├── scripts/release/          # release-notes and leak-scan scripts used by CI
 └── internal/
     ├── agent/                # AI-agent-shell detection; `get` refuses when one is found
     ├── store/                # store-backend interface + OpenBao / 1Password / gopass
+    ├── human/                # parzival-human: gates, op sign-in, pinned login, delivery
     ├── secret/               # raw-secret handling: write to fd, zero after use
     ├── ephemeral/            # RAM-backed dir for exec; zero + unlink on cleanup
     ├── profile/              # exec profile format (JSON): secrets, template, inject

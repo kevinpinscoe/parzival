@@ -6,6 +6,7 @@ package profile
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -82,16 +83,22 @@ func Load(name string) (*Profile, error) {
 	if err := json.Unmarshal(data, &p); err != nil {
 		return nil, fmt.Errorf("profile %q: parse %s: %w", name, path, err)
 	}
-	if len(p.Secrets) == 0 {
-		return nil, fmt.Errorf("profile %q: no secrets defined", name)
-	}
-	if strings.TrimSpace(p.Template) == "" {
-		return nil, fmt.Errorf("profile %q: empty template", name)
-	}
-	if err := validateFilename(p.Inject.Filename); err != nil {
+	if err := p.Validate(); err != nil {
 		return nil, fmt.Errorf("profile %q: %w", name, err)
 	}
 	return &p, nil
+}
+
+// Validate checks that p names at least one secret, has a template, and
+// renders inside the RAM dir.
+func (p *Profile) Validate() error {
+	if len(p.Secrets) == 0 {
+		return errors.New("no secrets defined")
+	}
+	if strings.TrimSpace(p.Template) == "" {
+		return errors.New("empty template")
+	}
+	return validateFilename(p.Inject.Filename)
 }
 
 // Render fills the profile template with the given secret values. A template

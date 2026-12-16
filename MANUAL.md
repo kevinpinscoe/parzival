@@ -29,6 +29,7 @@ installing and deploying Parzival, see [INSTALL.md](INSTALL.md).
 | Hand a secret to a command through a pipe or fd | `parzival get` | No plaintext file is created |
 | Check whether a ref is readable, without reading it | `parzival probe` | Answers OK / EMPTY / DENIED / ERROR and never returns the value |
 | Run a tool that insists on a credential file | `parzival exec` | Renders that file in RAM, runs the tool, then wipes it |
+| Use a credential meant only for a person, on a Mac | `parzival-human exec` | Requires a fresh 1Password sign-in for every run |
 | Expose fixed-path credential files on Linux | `parzival mount` | Re-fetches on every `open()` and serves from memory |
 | Verify a policy cannot be dodged by changing identity labels | `parzival policy check` | Catches rules that look restricted but still allow raw reads |
 | Check a policy for rules that can never fire | `parzival policy validate` | Rule order decides everything, and a dead rule looks fine in JSON |
@@ -693,6 +694,133 @@ property is that Parzival can authenticate to OpenBao without a caller-readable
 `BAO_TOKEN` or `~/.vault-token`.
 
 Use `parzival doctor` as the gate before you wire real unattended consumers.
+
+## Use a Human-Only Credential on a Mac
+
+`parzival-human` runs one trusted command with a credential that only a person should use. It
+asks for a 1Password sign-in on every run. Read [THREAT-MODEL.md](THREAT-MODEL.md) §4e for what
+that does and does not protect. Installing it is in [INSTALL.md](INSTALL.md).
+
+```bash
+/usr/local/bin/parzival-human exec <profile> -- <command> [args...]
+```
+
+What happens, in order:
+
+1. It shows the profile, the credential, the exact command and its checksum.
+2. You type the profile name.
+3. 1Password asks for your password, and the program reads the AppRole SecretID.
+4. It signs out of 1Password, fetches the credential from OpenBao and revokes its token.
+5. The command runs with the credential in a RAM disk, which is wiped when the command exits.
+
+**Continue only if you started it yourself.** If the prompt appears without your having typed
+the command, press Ctrl-C.
+
+`<command>` is a name from the profile's list, not a path. Each run is one command, and nothing
+is cached between runs.
+
+### Before the first run
+
+- In the 1Password app, under Settings → Developer, "Integrate with 1Password CLI" must be off.
+  Otherwise the app, rather than your password, can approve `op` elsewhere on the Mac.
+- Your shell must not export `BAO_*`, `VAULT_*`, `OP_*`, `PARZIVAL_*`, `DYLD_*`, `GODEBUG` or
+  `GOTRACEBACK`. If it does, the refusal names each one and shows how to leave it out:
+  `env -u BAO_ADDR /usr/local/bin/parzival-human ...`
+
+### The trusted config
+
+`/usr/local/etc/parzival-human/<profile>.json` holds locations and pins, never a secret. It must
+be owned by root, along with every directory above it, and writable by no one else. Unknown
+fields are refused. This one gives `gh` its own configuration, so that no alias or extension of
+yours runs with the token:
+
+```json
+{
+  "profile": "example",
+  "credential": "GitHub token for example",
+  "uid": 501,
+  "host": "my-mac",
+  "home": "/Users/me",
+  "openbao": {
+    "addr": "http://127.0.0.1:8200",
+    "role_id": "00000000-0000-0000-0000-000000000000"
+  },
+  "onepassword": {
+    "account": "my.1password.com",
+    "user_uuid": "AAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "secret_id_ref": "op://aaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbb/password"
+  },
+  "secrets": {"token": "bao:app/example#token"},
+  "template": "github.com:\n  oauth_token: {{.token}}\n",
+  "inject": {"filename": "gh/hosts.yml"},
+  "files": {"gh/config.yml": "version: 1\nprompt: disabled\n"},
+  "env_dirs": {
+    "GH_CONFIG_DIR": "gh",
+    "XDG_CONFIG_HOME": "config",
+    "XDG_DATA_HOME": "data",
+    "XDG_STATE_HOME": "state",
+    "XDG_CACHE_HOME": "cache"
+  },
+  "commands": {
+    "gh": {"path": "/usr/local/libexec/parzival-human/gh", "sha256": "<64 lower-case hex digits>"}
+  }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `uid`, `host`, `home` | The one user and Mac it works for |
+| `openbao.addr` | Must be `http://` to a loopback address and port |
+| `onepassword` | Vault and item by ID, never by name |
+| `secrets`, `template`, `inject` | As in an ordinary profile, with `bao:` references only |
+| `files` | Fixed, non-secret files written beside the credential |
+| `env_dirs` | Variables set to a directory in the RAM disk |
+| `commands` | Everything this profile may run |
+
+The command's environment is `PATH=/usr/bin:/bin`, `HOME`, and what `inject` and `env_dirs`
+set. Nothing is inherited.
+
+The AppRole needs a policy that reads the one path, and permission to revoke its own token
+(`update` on `auth/token/revoke-self`, which OpenBao's `default` policy grants). Without it every
+run ends with exit `114` and delivers nothing.
+
+### Exit codes
+
+After the command has started, its own status is returned, or `128+N` if signal N killed it.
+Before that:
+
+| Code | Meaning |
+| --- | --- |
+| `2` | Wrong command line |
+| `101` | A refused variable is set |
+| `102`, `103` | Not the pinned user; not the pinned host |
+| `104` | The trusted config is missing, not trusted, or invalid |
+| `105` | No terminal |
+| `106` | The command is not listed, or is not trusted |
+| `107` | The profile name was not typed |
+| `108` | `/usr/local/bin/op` is missing or not trusted |
+| `109` | The 1Password sign-in failed or was cancelled |
+| `110` | The SecretID could not be read, or is not one |
+| `111` | The 1Password sign-out was not confirmed |
+| `112` | The OpenBao login failed |
+| `113` | The credential could not be fetched |
+| `114` | The token's revocation was not confirmed |
+| `115` | The credential could not be written to the RAM disk |
+| `116` | The command changed after you confirmed it |
+| `117` | The command could not be started |
+| `118` | The command ran, but its RAM disk could not be detached |
+| `128+N` | Signal N arrived before the command started |
+
+Nothing is delivered for any of these except `118`, and `117` when the command started and could
+not be waited for.
+
+If a run was killed, or ended with `118`, detach what it left behind:
+
+```bash
+/usr/local/bin/parzival-human cleanup
+```
+
+It leaves a volume that is still in use alone.
 
 ## Break Glass Without Making It a Back Door
 

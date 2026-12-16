@@ -28,7 +28,7 @@ func newDir() (*Dir, error) {
 	if err := os.Mkdir(path, 0o700); err != nil {
 		return nil, fmt.Errorf("ephemeral: create dir %s: %w", path, err)
 	}
-	return &Dir{path: path, teardown: func() { os.RemoveAll(path) }}, nil
+	return &Dir{path: path, teardown: func() error { return os.RemoveAll(path) }}, nil
 }
 
 // ramBase returns a RAM-backed base directory for parzival's ephemeral files.
