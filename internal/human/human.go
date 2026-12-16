@@ -264,7 +264,7 @@ func (p *platform) deliver(sigs *signalRouter, cfg *config, cmd command, args []
 	}
 	defer func() {
 		if err := dir.Close(); err != nil {
-			fail = failf(ExCleanup, "the credential was wiped, but its empty RAM disk is still attached: %v\n"+
+			fail = failf(ExCleanup, "the credential was wiped, but its RAM disk is still attached: %v\n"+
 				"  Detach it by hand, or run: /usr/local/bin/parzival-human cleanup", err)
 		}
 	}()

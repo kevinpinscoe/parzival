@@ -73,8 +73,8 @@ func (d *Dir) contains(p string) bool {
 func (d *Dir) Cleanup() { _ = d.Close() }
 
 // Close is Cleanup for a caller that must know whether the teardown worked. The
-// files are zeroed and removed first, so an error means an empty volume or
-// directory was left behind, not a readable secret. Like Cleanup it is
+// files are zeroed first, so an error means a wiped volume or directory was left
+// behind, not a readable secret. Like Cleanup it is
 // idempotent: only the first call does anything.
 func (d *Dir) Close() error {
 	if d == nil || d.path == "" {
@@ -87,7 +87,6 @@ func (d *Dir) Close() error {
 		}
 		if !e.IsDir() {
 			zeroFile(p)
-			os.Remove(p)
 		}
 		return nil
 	})
